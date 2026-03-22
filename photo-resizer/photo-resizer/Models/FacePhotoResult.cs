@@ -2,7 +2,8 @@
 {
     public class FacePhotoResult
     {
-        public string FilePath { get; set; } = "";
+        public string OriginalFilePath { get; set; } = "";
+        public string ResizedFilePath { get; set; } = "";
         public int FaceCount { get; set; }
         public float[]? Embedding { get; set; }
     }

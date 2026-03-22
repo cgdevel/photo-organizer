@@ -1,97 +1,72 @@
-﻿using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Processing;
+﻿using photo_resizer.Models;
+using photo_resizer.Services;
+using FaceAiSharp;
 
 internal class Program
 {
     private static async Task Main(string[] args)
     {
-        string carpetaOrigen = "";
-        string carpetaDestino = "";
+        var settings = new AppSettings
+        {
+            InputFolder = "",
+            OutputFolder = "",
+            MaxWidth = 2048,
+            MaxHeight = 2048,
+            IncludeSubfolders = true,
+            SimilarityThreshold = 0.60,
+            CopyInsteadOfMove = true
+        };
 
         if (args.Length > 0)
         {
-            carpetaOrigen = args[0];
+            settings.InputFolder = args[0];
         }
         else
         {
             Console.WriteLine("Ruta Origen:");
-            carpetaOrigen = Console.ReadLine();
+            settings.InputFolder = Console.ReadLine();
         }
 
-        if (string.IsNullOrEmpty(carpetaOrigen))
+        if (string.IsNullOrEmpty(settings.InputFolder))
         {
             Console.WriteLine("No se indicó la carpeta de las fotos.");
             return;
         }
 
+        settings.OutputFolder = settings.InputFolder + "\\resize";
 
-        carpetaDestino = carpetaOrigen + "\\reizer";
-
-        int anchoMaximo = 2048;
-        int altoMaximo = 2048;
-        int calidadJpeg = 90;
-
-        if (!Directory.Exists(carpetaOrigen))
+        if (!Directory.Exists(settings.InputFolder))
         {
             Console.WriteLine("La carpeta de origen no existe.");
             return;
         }
 
-        Directory.CreateDirectory(carpetaDestino);
+        Directory.CreateDirectory(settings.OutputFolder);
 
-        string[] extensionesPermitidas = [".jpg", ".jpeg", ".png", ".bmp", ".webp"];
+        // Si FaceAiSharpBundleFactory no existe, debes crear esta clase o instalar el paquete que la contiene.
+        // Si el nombre correcto es otro (por ejemplo, FaceAiSharpFactory), reemplázalo aquí.
+        var faceDetector = FaceAiSharpBundleFactory.CreateFaceDetectorWithLandmarks();
+        var faceEmbeddingsGenerator = FaceAiSharpBundleFactory.CreateFaceEmbeddingsGenerator();
 
-        var archivos = Directory
-            .GetFiles(carpetaOrigen)
-            .Where(a => extensionesPermitidas.Contains(Path.GetExtension(a).ToLower()))
-            .ToList();
+        var resizeService = new ImageResizeService();
+        var analysisService = new FaceAnalysisService(faceDetector, faceEmbeddingsGenerator);
+        var groupingService = new FaceGroupingService(settings.SimilarityThreshold);
+        var organizerService = new FileOrganizerService();
 
-        if (archivos.Count == 0)
-        {
-            Console.WriteLine("No se encontraron imágenes.");
-            return;
-        }
+        var processor = new PhotoProcessorService(
+                        resizeService,
+                        analysisService,
+                        groupingService,
+                        organizerService);
 
-        foreach (var archivo in archivos)
-        {
-            try
-            {
-                using Image image = Image.Load(archivo);
+        var summary = processor.Process(settings);
 
-                image.Mutate(x =>
-                {
-                    x.Resize(new ResizeOptions
-                    {
-                        Size = new Size(anchoMaximo, altoMaximo),
-                        Mode = ResizeMode.Max
-                    });
-                });
-
-                string nombreArchivo = Path.GetFileNameWithoutExtension(archivo);
-                string extension = Path.GetExtension(archivo).ToLower();
-                string rutaSalida = Path.Combine(carpetaDestino, $"{nombreArchivo}_resize{extension}");
-
-                if (extension == ".jpg" || extension == ".jpeg")
-                {
-                    await image.SaveAsJpegAsync(rutaSalida, new JpegEncoder
-                    {
-                        Quality = calidadJpeg
-                    });
-                }
-                else
-                {
-                    await image.SaveAsync(rutaSalida);
-                }
-
-                Console.WriteLine($"OK: {Path.GetFileName(archivo)}");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error con {Path.GetFileName(archivo)}: {ex.Message}");
-            }
-        }
-
+        Console.WriteLine();
         Console.WriteLine("Proceso terminado.");
+        Console.WriteLine($"Total: {summary.TotalFiles}");
+        Console.WriteLine($"Sin rostro: {summary.NoFaceFiles}");
+        Console.WriteLine($"Varios rostros: {summary.MultiFaceFiles}");
+        Console.WriteLine($"Agrupadas: {summary.GroupedFiles}");
+        Console.WriteLine($"Errores: {summary.ErrorFiles}");
     }
 }
