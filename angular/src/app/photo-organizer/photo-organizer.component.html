@@ -1,0 +1,181 @@
+<div class="app-shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">
+      <span class="logo-icon">◈</span>
+      <span class="logo-text">FotoSort</span>
+    </div>
+
+    <nav class="nav-steps">
+      <div class="step" [class.active]="currentStep >= 0" [class.done]="currentStep > 0">
+        <span class="step-num">01</span>
+        <span class="step-label">Seleccionar fotos</span>
+      </div>
+      <div class="step" [class.active]="currentStep >= 1" [class.done]="currentStep > 1">
+        <span class="step-num">02</span>
+        <span class="step-label">Redimensionar</span>
+      </div>
+      <div class="step" [class.active]="currentStep >= 2" [class.done]="currentStep > 2">
+        <span class="step-num">03</span>
+        <span class="step-label">Analizar rostros</span>
+      </div>
+      <div class="step" [class.active]="currentStep >= 3">
+        <span class="step-num">04</span>
+        <span class="step-label">Descargar grupos</span>
+      </div>
+    </nav>
+
+    @if (photos.length > 0) {
+      <div class="sidebar-stats">
+        <div class="stat">
+          <span class="stat-val">{{ photos.length }}</span>
+          <span class="stat-key">fotos</span>
+        </div>
+        <div class="stat">
+          <span class="stat-val">{{ groups.length }}</span>
+          <span class="stat-key">grupos</span>
+        </div>
+        <div class="stat">
+          <span class="stat-val">{{ doneCount }}</span>
+          <span class="stat-key">procesadas</span>
+        </div>
+      </div>
+    }
+
+    @if (statusMsg) {
+      <div class="status-pill">
+        <span class="pulse"></span>{{ statusMsg }}
+      </div>
+    }
+  </aside>
+
+  <!-- Main content -->
+  <main class="main-content">
+
+    <!-- STEP 0: Drop zone -->
+    @if (currentStep === 0) {
+      <section class="drop-section">
+        <div class="drop-zone"
+          [class.drag-over]="isDragOver"
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave()"
+          (drop)="onDrop($event)"
+          (click)="fileInput.click()">
+          <input #fileInput type="file" multiple accept="image/*"
+            style="display:none" (change)="onFilesSelected($event)" webkitdirectory>
+          <div class="drop-icon">⬡</div>
+          <h2 class="drop-title">Arrastra tu carpeta aquí</h2>
+          <p class="drop-sub">o haz clic para seleccionar una carpeta de fotos</p>
+          <span class="drop-hint">JPG · PNG · WEBP · HEIC</span>
+        </div>
+
+        <div class="or-divider">
+          <span>o selecciona individualmente</span>
+        </div>
+        <button class="btn-primary" (click)="fileInputSingle.click()">
+          <input #fileInputSingle type="file" multiple accept="image/*"
+            style="display:none" (change)="onFilesSelected($event)">
+          Seleccionar imágenes
+        </button>
+      </section>
+    }
+
+    <!-- STEP 1+: Photos grid and actions -->
+    @if (currentStep >= 1) {
+      <section class="work-section">
+        <div class="section-header">
+          <h2 class="section-title">
+            @if (currentStep === 1) { Redimensionando fotos… }
+            @if (currentStep === 2) { Analizando rostros… }
+            @if (currentStep === 3) { Grupos detectados }
+          </h2>
+
+          @if (processing) {
+            <div class="progress-bar-wrap">
+              <div class="progress-bar" [style.width.%]="progressPct"></div>
+              <span class="progress-label">{{ progressPct | number:'1.0-0' }}%</span>
+            </div>
+          }
+
+          @if (currentStep === 3 && !processing) {
+            <div class="action-bar">
+              <button class="btn-primary" (click)="downloadAll()">
+                ⬇ Descargar todo como ZIP
+              </button>
+              <button class="btn-ghost" (click)="reset()">
+                ↺ Reiniciar
+              </button>
+            </div>
+          }
+        </div>
+
+        <!-- Groups view -->
+        @if (currentStep === 3 && groups.length > 0) {
+          <div class="groups-container">
+            @for (group of groups; track group.id) {
+              <div class="group-card">
+                <div class="group-header">
+                  <div class="group-avatar" [style.background]="groupColor(group.id)">
+                    {{ group.id === -1 ? '?' : group.id }}
+                  </div>
+                  <div class="group-meta">
+                    <span class="group-name">{{ group.label }}</span>
+                    <span class="group-count">{{ group.photos.length }} foto{{ group.photos.length !== 1 ? 's' : '' }}</span>
+                  </div>
+                  <button class="btn-sm" (click)="downloadGroup(group)">⬇</button>
+                </div>
+                <div class="group-photos">
+                  @for (photo of group.photos.slice(0, 8); track photo.id) {
+                    <div class="thumb-wrap">
+                      <img [src]="photo.resizedUrl || photo.originalUrl" [alt]="photo.name" class="thumb" loading="lazy">
+                    </div>
+                  }
+                  @if (group.photos.length > 8) {
+                    <div class="thumb-more">+{{ group.photos.length - 8 }}</div>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        }
+
+        <!-- Processing grid -->
+        @if (currentStep < 3 || processing) {
+          <div class="photos-grid">
+            @for (photo of photos; track photo.id) {
+              <div class="photo-card" [class]="'status-' + photo.status">
+                <div class="photo-thumb-wrap">
+                  <img [src]="photo.resizedUrl || photo.originalUrl" [alt]="photo.name" loading="lazy">
+                  <div class="photo-overlay">
+                    @if (photo.status === 'resizing' || photo.status === 'analyzing') {
+                      <span class="spinner"></span>
+                    }
+                    @if (photo.status === 'done') {
+                      <span class="check">✓</span>
+                    }
+                    @if (photo.status === 'error') {
+                      <span class="err-icon">✗</span>
+                    }
+                  </div>
+                </div>
+                <div class="photo-info">
+                  <span class="photo-name" [title]="photo.name">{{ photo.name }}</span>
+                  <span class="photo-status-badge">{{ statusLabel(photo.status) }}</span>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- Initial empty state before step 1 starts but files selected -->
+    @if (currentStep === 0 && pendingPhotos.length > 0) {
+      <div class="pending-bar">
+        <span>{{ pendingPhotos.length }} fotos seleccionadas</span>
+        <button class="btn-primary" (click)="startProcessing()">Iniciar procesamiento →</button>
+      </div>
+    }
+
+  </main>
+</div>
